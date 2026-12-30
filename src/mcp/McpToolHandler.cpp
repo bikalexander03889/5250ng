@@ -579,7 +579,8 @@ static QJsonObject connectionDetails(const McpSessionInfo &info) {
                              ? static_cast<int>(info.displayWidget->codePage().id()) : info.codePage},
                         {"state", connectionStateName(info.state)},
                         {"ready", info.state == McpConnectionState::Ready},
-                        {"display_ready", info.firstDisplayReceived}};
+                        {"display_ready", info.firstDisplayReceived},
+                        {"display_sequence", info.displaySequence}};
     if (!info.connectionError.isEmpty())
         details["error"] = info.connectionError;
     return details;
@@ -821,7 +822,12 @@ QJsonObject McpToolHandler::handleReadScreen(const QJsonObject &args) {
     if (!widget) return err;
 
     QString text = readScreenText(widget);
-    return makeResult(text.isEmpty() ? "(no screen content)" : text);
+    auto result = makeResult(text.isEmpty() ? "(no screen content)" : text);
+    // Lets a client see that the host has sent a display since its last read,
+    // even when the text is the same.
+    const int sequence = m_registry->session(args.value("session_id").toString()).displaySequence;
+    result["_meta"] = QJsonObject{{"5250ng/display", QJsonObject{{"sequence", sequence}}}};
+    return result;
 }
 
 QJsonObject McpToolHandler::handleGetCursorPosition(const QJsonObject &args) {
