@@ -822,6 +822,32 @@ static QJsonObject displayMeta(int sequence) {
     return {{"5250ng/display", QJsonObject{{"sequence", sequence}}}};
 }
 
+static QString keyboardStateName(ui::widgets::KeyboardState state) {
+    using ui::widgets::KeyboardState;
+    switch (state) {
+    case KeyboardState::Unlocked: return QStringLiteral("unlocked");
+    case KeyboardState::Locked: return QStringLiteral("locked");
+    case KeyboardState::ErrorLocked: return QStringLiteral("error_locked");
+    case KeyboardState::SystemRequest: return QStringLiteral("system_request");
+    }
+    Q_UNREACHABLE();
+}
+
+static QJsonObject fieldDetails(const ui::widgets::ScreenBuffer::Field &field) {
+    return {{"start_row", field.startRow},
+            {"start_col", field.startCol},
+            {"length", field.length},
+            {"input_length", ui::widgets::ScreenBuffer::inputLength(field)},
+            {"protected", field.protected_field},
+            {"modified", field.modified},
+            {"bypass", field.bypass},
+            {"signed_numeric", ui::widgets::ScreenBuffer::isSignedNumeric(field)},
+            {"auto_enter", field.autoEnter},
+            {"field_exit_required", field.fieldExitReq},
+            {"monocase", field.monocase},
+            {"mandatory_enter", field.mandatoryEnter}};
+}
+
 QJsonObject McpToolHandler::handleReadScreen(const QJsonObject &args) {
     QJsonObject err;
     auto *widget = resolveSession(args, err);
@@ -832,7 +858,25 @@ QJsonObject McpToolHandler::handleReadScreen(const QJsonObject &args) {
     // Lets a client see that the host has sent a display since its last read,
     // even when the text is the same.
     const int sequence = m_registry->session(args.value("session_id").toString()).displaySequence;
-    result["_meta"] = displayMeta(sequence);
+    auto meta = displayMeta(sequence);
+    result["_meta"] = meta;
+    auto *buf = widget->screenBuffer();
+    if (!buf)
+        return result;
+    // Read together with the text, so that the host cannot write in between.
+    const QPoint cursor = buf->cursorPosition();
+    const auto info = m_registry->session(args.value("session_id").toString());
+    QJsonObject state{{"rows", buf->rows()},
+                      {"cols", buf->cols()},
+                      {"cursor_row", cursor.y()},
+                      {"cursor_col", cursor.x()},
+                      {"keyboard", keyboardStateName(widget->keyboardState())},
+                      {"insert_mode", widget->insertMode()},
+                      {"connection", connectionStateName(info.state)}};
+    if (buf->isInField(cursor.y(), cursor.x()))
+        state["field"] = fieldDetails(buf->getField(cursor.y(), cursor.x()));
+    meta["5250ng/screen"] = state;
+    result["_meta"] = meta;
     return result;
 }
 
@@ -972,19 +1016,7 @@ QJsonObject McpToolHandler::handleGetFieldAt(const QJsonObject &args) {
         .arg(field.modified ? "true" : "false")
         .arg(fieldText.trimmed());
     auto result = makeResult(resultText);
-    result["_meta"] = QJsonObject{{"5250ng/field", QJsonObject{
-        {"start_row", field.startRow},
-        {"start_col", field.startCol},
-        {"length", field.length},
-        {"input_length", ui::widgets::ScreenBuffer::inputLength(field)},
-        {"protected", field.protected_field},
-        {"modified", field.modified},
-        {"bypass", field.bypass},
-        {"signed_numeric", ui::widgets::ScreenBuffer::isSignedNumeric(field)},
-        {"auto_enter", field.autoEnter},
-        {"field_exit_required", field.fieldExitReq},
-        {"monocase", field.monocase},
-        {"mandatory_enter", field.mandatoryEnter}}}};
+    result["_meta"] = QJsonObject{{"5250ng/field", fieldDetails(field)}};
     return result;
 }
 
