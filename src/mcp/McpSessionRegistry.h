@@ -91,6 +91,7 @@ class McpSessionRegistry : public QObject {
 
   signals:
     void sessionChanged(const QString &sessionId);
+    void hostDisplayCounted(const QString &sessionId);
     void sessionRemoved(const QString &sessionId);
 
   private:
